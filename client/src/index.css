@@ -1,0 +1,17 @@
+/* index.css: loads Tailwind and sets the page defaults (font, background, text colour). */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-page font-sans text-sm text-ink antialiased;
+}
+
+/* Blue focus ring on every field, like the design */
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
+}
