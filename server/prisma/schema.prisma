@@ -1,0 +1,185 @@
+// schema.prisma
+// The FULL FixiDZ database (SRS section 3.4 + multi-shop).
+// Every main table belongs to a shop (shopId), so data never mixes between shops.
+// Money is stored as Int in Algerian dinars (DA). Computed values (totalPaid, remaining,
+// isFullyPaid, isLowStock) are NOT stored, they are calculated in the code.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// The app uses the pooled Neon URL; "prisma migrate" uses the direct (no pooler) URL
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// The 7 possible statuses of a repair (exactly one at a time, default RECEIVED)
+enum RepairStatus {
+  RECEIVED
+  UNDER_DIAGNOSIS
+  WAITING_FOR_PARTS
+  IN_PROGRESS
+  READY_FOR_PICKUP
+  DELIVERED
+  CANCELLED
+}
+
+// A repair shop. One Firebase user (ownerUid) = one shop.
+model Shop {
+  id               Int      @id @default(autoincrement())
+  name             String
+  phone            String
+  address          String?
+  ownerUid         String   @unique
+  nextRepairNumber Int      @default(1) // used to build the code FX-0001, FX-0002... per shop
+  createdAt        DateTime @default(now())
+
+  customers        Customer[]
+  repairs          Repair[]
+  repairCategories RepairCategory[]
+  partCategories   PartCategory[]
+  parts            Part[]
+}
+
+// A customer of one shop (customers have no account)
+model Customer {
+  id        Int      @id @default(autoincrement())
+  shopId    Int
+  name      String
+  phone     String
+  address   String? // "coordinates" in the SRS
+  createdAt DateTime @default(now())
+
+  shop    Shop     @relation(fields: [shopId], references: [id])
+  devices Device[]
+  repairs Repair[]
+
+  @@unique([shopId, phone]) // the same phone can exist in two different shops
+}
+
+// A device that belongs to one customer
+model Device {
+  id           Int      @id @default(autoincrement())
+  customerId   Int
+  type         String // e.g. "Phone", "Tablet", "Laptop"
+  brand        String
+  model        String?
+  serialNumber String?
+  createdAt    DateTime @default(now())
+
+  customer Customer @relation(fields: [customerId], references: [id])
+  repairs  Repair[]
+}
+
+// A repair category of one shop (e.g. "Cracked screen")
+model RepairCategory {
+  id        Int     @id @default(autoincrement())
+  shopId    Int
+  name      String
+  isDefault Boolean @default(false)
+
+  shop    Shop     @relation(fields: [shopId], references: [id])
+  repairs Repair[]
+
+  @@unique([shopId, name])
+}
+
+// A repair job. Problem description and price are optional (BR-01).
+model Repair {
+  id                 Int          @id @default(autoincrement())
+  shopId             Int
+  customerId         Int
+  deviceId           Int
+  categoryId         Int?
+  code               String // readable code, e.g. FX-0001 (counted per shop)
+  trackingToken      String       @unique // random, unguessable, for the public tracking page
+  status             RepairStatus @default(RECEIVED)
+  problemDescription String?
+  price              Int? // null = "Price not yet determined"
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  shop     Shop            @relation(fields: [shopId], references: [id])
+  customer Customer        @relation(fields: [customerId], references: [id])
+  device   Device          @relation(fields: [deviceId], references: [id])
+  // Restrict: a category that is used by a repair cannot be deleted
+  category RepairCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  accessories   Accessory[]
+  statusHistory StatusHistory[]
+  payments      Payment[]
+  warranty      Warranty?
+
+  @@unique([shopId, code]) // two shops can both have FX-0001
+}
+
+// An item left with the device (e.g. "Charger")
+model Accessory {
+  id       Int    @id @default(autoincrement())
+  repairId Int
+  label    String
+
+  repair Repair @relation(fields: [repairId], references: [id], onDelete: Cascade)
+}
+
+// One row each time the status of a repair changes (FR-15)
+model StatusHistory {
+  id        Int          @id @default(autoincrement())
+  repairId  Int
+  status    RepairStatus
+  changedAt DateTime     @default(now())
+
+  repair Repair @relation(fields: [repairId], references: [id], onDelete: Cascade)
+}
+
+// A partial payment. Many per repair. Amount must be > 0 (checked in the code).
+model Payment {
+  id       Int      @id @default(autoincrement())
+  repairId Int
+  amount   Int
+  paidAt   DateTime @default(now())
+  note     String?
+
+  repair Repair @relation(fields: [repairId], references: [id], onDelete: Cascade)
+}
+
+// At most one warranty per repair
+model Warranty {
+  id           Int       @id @default(autoincrement())
+  repairId     Int       @unique
+  durationDays Int?
+  startDate    DateTime?
+  terms        String?
+
+  repair Repair @relation(fields: [repairId], references: [id], onDelete: Cascade)
+}
+
+// A category of spare parts of one shop (e.g. "Screens")
+model PartCategory {
+  id        Int     @id @default(autoincrement())
+  shopId    Int
+  name      String
+  isDefault Boolean @default(false)
+
+  shop  Shop   @relation(fields: [shopId], references: [id])
+  parts Part[]
+
+  @@unique([shopId, name])
+}
+
+// A spare part in stock. Low stock when quantity <= minQuantity (computed, not stored).
+model Part {
+  id          Int      @id @default(autoincrement())
+  shopId      Int
+  categoryId  Int?
+  name        String
+  description String?
+  quantity    Int      @default(0) // whole number >= 0 (checked in the code)
+  minQuantity Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  shop     Shop          @relation(fields: [shopId], references: [id])
+  category PartCategory? @relation(fields: [categoryId], references: [id])
+}
