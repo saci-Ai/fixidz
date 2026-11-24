@@ -6,7 +6,6 @@ Multi-shop: every repair shop signs up, creates its shop, and sees only its own 
 - `client/` – React + Vite + Tailwind (the pages)
 - `server/` – Express + Prisma + Firebase Admin (the REST API)
 - `docs/` – SRS PDFs, `design/screens/` – HTML prototype (visual reference)
-- Project rules for everyone (and for Claude Code): `CLAUDE.md`
 
 ## Setup for teammates (first time only)
 

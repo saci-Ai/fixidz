@@ -1,3 +1,7 @@
+# Local assistant files (kept on disk, not in Git)
+CLAUDE.md
+.claude/
+
 # Logs
 client-install.log
 logs
