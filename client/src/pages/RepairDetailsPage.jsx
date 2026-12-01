@@ -2,16 +2,18 @@
 // The details of one repair (like design/screens/3-repair-details.html):
 // customer, device, accessories, problem, category, price, a clickable status step bar,
 // a "Cancel repair" button and the status history (newest first).
+// "Edit Repair" opens a popup to change the repair; "Delete" removes it after a confirmation.
 // Payments and warranty come later ("Coming soon").
 
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { getRepair, updateRepairStatus } from '../services/api.js';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { deleteRepair, getRepair, updateRepairStatus } from '../services/api.js';
 import { getStatusInfo } from '../utils/repairStatuses.js';
 import { formatPrice } from '../utils/formatPrice.js';
 import { formatDateTime } from '../utils/formatDate.js';
 import StatusTag from '../components/StatusTag.jsx';
 import StatusStepBar from '../components/StatusStepBar.jsx';
+import EditRepairModal from '../components/EditRepairModal.jsx';
 
 // "Samsung" + "Galaxy A52" → "Samsung Galaxy A52"
 function deviceName(device) {
@@ -23,6 +25,8 @@ const cardTitleClass = 'text-[11px] font-semibold uppercase tracking-wider text-
 
 function RepairDetailsPage() {
   const { id } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   // Data from the API
   const [repair, setRepair] = useState(null);
@@ -33,6 +37,19 @@ function RepairDetailsPage() {
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [statusError, setStatusError] = useState('');
+
+  // Edit popup and delete. The popup opens directly when coming from "Edit" in the Repairs list.
+  const [editOpen, setEditOpen] = useState(Boolean(location.state && location.state.openEdit));
+  const [deleting, setDeleting] = useState(false);
+  const [pageMessage, setPageMessage] = useState(''); // green message after editing
+  const [pageError, setPageError] = useState(''); // red message if deleting fails
+
+  // Forget the "openEdit" request, so a page reload does not open the popup again
+  useEffect(() => {
+    if (location.state && location.state.openEdit) {
+      navigate(location.pathname, { replace: true });
+    }
+  }, [location, navigate]);
 
   // Load the repair when the page opens (or when the id in the address changes)
   useEffect(() => {
@@ -61,6 +78,7 @@ function RepairDetailsPage() {
     setSaving(true);
     setStatusMessage('');
     setStatusError('');
+    setPageMessage(''); // hide an old "Repair updated" message
     try {
       const updatedRepair = await updateRepairStatus(repair.id, newStatus);
       setRepair(updatedRepair);
@@ -75,6 +93,32 @@ function RepairDetailsPage() {
   function handleCancelRepair() {
     if (window.confirm(`Cancel repair ${repair.code}? You can still change its status later.`)) {
       handleStatusChange('CANCELLED');
+    }
+  }
+
+  // The Edit popup saved the repair: show the new data and a success message
+  function handleRepairSaved(updatedRepair) {
+    setRepair(updatedRepair);
+    setEditOpen(false);
+    setStatusMessage('');
+    setPageError('');
+    setPageMessage(`Repair ${updatedRepair.code} updated.`);
+  }
+
+  // Ask for confirmation, delete the repair, then go back to the list with a message
+  async function handleDelete() {
+    if (!window.confirm(`Delete repair ${repair.code}? This cannot be undone.`)) {
+      return;
+    }
+    setDeleting(true);
+    setPageMessage('');
+    setPageError('');
+    try {
+      await deleteRepair(repair.id);
+      navigate('/repairs', { state: { message: `Repair ${repair.code} deleted.` } });
+    } catch (apiError) {
+      setPageError(apiError.message);
+      setDeleting(false);
     }
   }
 
@@ -105,32 +149,68 @@ function RepairDetailsPage() {
 
   const accessoriesText = repair.accessories.length > 0 ? repair.accessories.map((item) => item.label).join(' · ') : 'None';
   const isCancelled = repair.status === 'CANCELLED';
+  const repairCount = repair.customer._count.repairs;
 
   return (
     <>
-      {/* Page header: square back-arrow button, breadcrumb, title with status tag, date received */}
-      <div className="flex items-center gap-4">
-        <Link
-          to="/repairs"
-          aria-label="Back to repairs"
-          title="Back to repairs"
-          className="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-field bg-white text-ink hover:border-brand"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M19 12H5M12 19l-7-7 7-7" />
-          </svg>
-        </Link>
-        <div>
-          <div className="text-[11px] font-semibold tracking-wider text-muted">
-            <Link to="/repairs" className="hover:underline">REPAIRS</Link> › <b className="font-semibold text-brand-dark">DETAILS</b>
+      {/* Page header: left = back button + title, right = Edit Repair and Delete buttons */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        {/* Square back-arrow button, breadcrumb, title with status tag, date received */}
+        <div className="flex items-center gap-4">
+          <Link
+            to="/repairs"
+            aria-label="Back to repairs"
+            title="Back to repairs"
+            className="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-field bg-white text-ink hover:border-brand"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </Link>
+          <div>
+            <div className="text-[11px] font-semibold tracking-wider text-muted">
+              <Link to="/repairs" className="hover:underline">REPAIRS</Link> › <b className="font-semibold text-brand-dark">DETAILS</b>
+            </div>
+            <h1 className="flex flex-wrap items-center gap-3 text-[28px] font-semibold leading-[34px] tracking-tight">
+              {repair.code} · {deviceName(repair.device)}
+              <StatusTag status={repair.status} />
+            </h1>
+            <p className="mt-0.5 text-muted">Received {formatDateTime(repair.createdAt)}</p>
           </div>
-          <h1 className="flex flex-wrap items-center gap-3 text-[28px] font-semibold leading-[34px] tracking-tight">
-            {repair.code} · {deviceName(repair.device)}
-            <StatusTag status={repair.status} />
-          </h1>
-          <p className="mt-0.5 text-muted">Received {formatDateTime(repair.createdAt)}</p>
+        </div>
+
+        {/* Edit Repair and Delete buttons (top right, like the design) */}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setEditOpen(true)}
+            disabled={deleting}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-field bg-white px-3.5 font-semibold text-ink hover:border-brand disabled:opacity-50"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+            </svg>
+            Edit Repair
+          </button>
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={deleting}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-red-200 bg-white px-3.5 font-semibold text-danger hover:bg-red-50 disabled:opacity-50"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+            </svg>
+            {deleting ? 'Deleting...' : 'Delete'}
+          </button>
         </div>
       </div>
+
+      {/* Message after editing, or error if deleting failed */}
+      {pageMessage && (
+        <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 font-medium text-green-800">{pageMessage}</p>
+      )}
+      {pageError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 font-medium text-danger">{pageError}</p>}
 
       {/* Status card: clickable step bar + "Cancel repair" button */}
       <section className="rounded-xl border border-line bg-white px-6 pb-5 pt-6 md:px-8">
@@ -182,6 +262,14 @@ function RepairDetailsPage() {
                   <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />
                 </svg>
                 {repair.customer.phone}
+              </div>
+
+              {/* How many repairs this customer has in this shop (counted by the server) */}
+              <div className="mt-3 border-t border-line pt-3 text-[13px] text-muted">
+                Customer repair history ·{' '}
+                <b className="font-semibold text-ink">
+                  {repairCount} {repairCount === 1 ? 'repair' : 'repairs'}
+                </b>
               </div>
             </section>
 
@@ -261,6 +349,9 @@ function RepairDetailsPage() {
           </section>
         </div>
       </div>
+
+      {/* The Edit repair popup */}
+      {editOpen && <EditRepairModal repair={repair} onClose={() => setEditOpen(false)} onSaved={handleRepairSaved} />}
     </>
   );
 }

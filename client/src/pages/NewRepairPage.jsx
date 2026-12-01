@@ -13,12 +13,7 @@ import { createRepair, getRepairCategories, searchCustomers } from '../services/
 import { formatDateTime } from '../utils/formatDate.js';
 import Chip from '../components/Chip.jsx';
 import TextField from '../components/TextField.jsx';
-
-// The device types to choose from
-const DEVICE_TYPES = ['Phone', 'Tablet', 'Laptop', 'Other'];
-
-// The accessory chips (from the design)
-const ACCESSORY_OPTIONS = ['Charger', 'Battery', 'Case', 'SIM card', 'Original box'];
+import { ACCESSORY_OPTIONS, DEVICE_TYPES } from '../utils/repairOptions.js';
 
 // Shared style of the white cards and their titles
 const cardClass = 'rounded-xl border border-line bg-white p-6';

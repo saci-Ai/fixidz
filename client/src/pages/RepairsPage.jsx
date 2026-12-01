@@ -1,10 +1,11 @@
 // RepairsPage.jsx
 // The list of repairs of the logged-in shop (like design/screens/2-repairs-list.html):
 // search box, status filter, date filter, and a table. Shows a friendly message when empty.
+// Each row has a ☰ menu: View details, Edit, Delete.
 
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { getRepairs } from '../services/api.js';
+import { deleteRepair, getRepairs } from '../services/api.js';
 import { REPAIR_STATUSES } from '../utils/repairStatuses.js';
 import { formatPrice } from '../utils/formatPrice.js';
 import { formatDate } from '../utils/formatDate.js';
@@ -63,8 +64,10 @@ function RepairsPage() {
   // Id of the repair whose Actions menu is open (null = all menus closed)
   const [openMenuId, setOpenMenuId] = useState(null);
 
-  // Message sent by the New repair page after a successful save
-  const successMessage = location.state && location.state.message;
+  // Green message: sent by another page (repair created / deleted), or set here after a delete
+  const [successMessage, setSuccessMessage] = useState((location.state && location.state.message) || '');
+  // Red message if deleting from the menu fails
+  const [actionError, setActionError] = useState('');
 
   // Load the repairs each time a filter changes (wait 300 ms after typing in the search box)
   useEffect(() => {
@@ -110,6 +113,24 @@ function RepairsPage() {
     };
   }, [openMenuId]);
 
+  // "Delete" in the ☰ menu: confirm, delete, then remove the row from the table
+  async function handleDelete(repair) {
+    setOpenMenuId(null);
+    if (!window.confirm(`Delete repair ${repair.code}? This cannot be undone.`)) {
+      return;
+    }
+    setSuccessMessage('');
+    setActionError('');
+    try {
+      await deleteRepair(repair.id);
+      setRepairs(repairs.filter((item) => item.id !== repair.id));
+      setTotal(total - 1);
+      setSuccessMessage(`Repair ${repair.code} deleted.`);
+    } catch (apiError) {
+      setActionError(apiError.message);
+    }
+  }
+
   // Reset every filter
   function clearFilters() {
     setSearch('');
@@ -140,10 +161,11 @@ function RepairsPage() {
         </Link>
       </div>
 
-      {/* Success message after creating a repair */}
+      {/* Success message after creating or deleting a repair, error if deleting failed */}
       {successMessage && (
         <p className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 font-medium text-green-800">{successMessage}</p>
       )}
+      {actionError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 font-medium text-danger">{actionError}</p>}
 
       <section className="rounded-xl border border-line bg-white">
         {/* Filter bar */}
@@ -192,8 +214,8 @@ function RepairsPage() {
           </button>
         </div>
 
-        {/* Table of repairs */}
-        <div className="overflow-x-auto border-t border-line">
+        {/* Table of repairs. On big screens nothing is cut off, so the ☰ menu can go past the table */}
+        <div className="overflow-x-auto border-t border-line lg:overflow-visible">
           <table className="w-full min-w-[640px] border-collapse">
             <thead>
               <tr className="bg-page text-left text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -272,15 +294,30 @@ function RepairsPage() {
                         </svg>
                       </button>
 
-                      {/* The menu opens to the LEFT of the button, so the table never cuts it off */}
+                      {/* The menu opens below the button, like the design */}
                       {openMenuId === repair.id && (
-                        <div className="absolute right-full top-0 z-10 mr-2 flex min-w-[176px] flex-col rounded-lg border border-line bg-white p-1 text-left shadow-lg">
+                        <div className="absolute right-0 top-12 z-10 flex min-w-[176px] flex-col rounded-lg border border-line bg-white p-1 text-left shadow-lg">
                           <Link
                             to={`/repairs/${repair.id}`}
                             className="flex min-h-[40px] items-center rounded-md px-3 font-medium text-ink hover:bg-slate-100"
                           >
                             View details
                           </Link>
+                          {/* Opens the details page with the Edit popup already open */}
+                          <Link
+                            to={`/repairs/${repair.id}`}
+                            state={{ openEdit: true }}
+                            className="flex min-h-[40px] items-center rounded-md px-3 font-medium text-ink hover:bg-slate-100"
+                          >
+                            Edit
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(repair)}
+                            className="flex min-h-[40px] items-center rounded-md px-3 text-left font-medium text-danger hover:bg-red-50"
+                          >
+                            Delete
+                          </button>
                         </div>
                       )}
                     </div>

@@ -86,6 +86,16 @@ export function createRepair(repairData) {
   return request('/api/repairs', { method: 'POST', body: JSON.stringify(repairData) });
 }
 
+// Edit a repair (customer, device, problem, category, accessories, price) → returns the updated repair
+export function updateRepair(id, repairData) {
+  return request(`/api/repairs/${id}`, { method: 'PUT', body: JSON.stringify(repairData) });
+}
+
+// Delete a repair → returns { message }
+export function deleteRepair(id) {
+  return request(`/api/repairs/${id}`, { method: 'DELETE' });
+}
+
 // Change the status of a repair (e.g. "IN_PROGRESS") → returns the updated repair
 export function updateRepairStatus(id, status) {
   return request(`/api/repairs/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });

@@ -3,6 +3,8 @@
 // GET  /api/repairs?search=&status=&date= → list with search and filters
 // POST /api/repairs                       → create a repair (customer, device, accessories, first status)
 // GET  /api/repairs/:id                   → one repair (404 if it belongs to another shop)
+// PUT  /api/repairs/:id                   → edit customer, device, problem, category, accessories, price
+// DELETE /api/repairs/:id                 → delete a repair (its accessories, history, payments, warranty too)
 // PATCH /api/repairs/:id/status           → change the status and save it in the status history
 
 import crypto from 'crypto';
@@ -28,7 +30,8 @@ const REPAIR_STATUSES = [
 
 // Everything the Repair details page needs (used by GET /:id and PATCH /:id/status)
 const REPAIR_DETAILS_INCLUDE = {
-  customer: true,
+  // The customer + how many repairs they have (a customer belongs to one shop, so it counts this shop only)
+  customer: { include: { _count: { select: { repairs: true } } } },
   device: true,
   category: true,
   accessories: true,
@@ -64,6 +67,101 @@ function buildRepairCode(repairNumber) {
 // Creates a random, unguessable token for the public tracking page
 function createTrackingToken() {
   return crypto.randomBytes(16).toString('hex');
+}
+
+// Checks the fields of a repair form (used by POST and PUT).
+// allowCustomerId = true → a returning customer can be picked with body.customerId (POST only).
+// Returns { fieldErrors, values }: fieldErrors is empty when everything is correct.
+async function validateRepairFields(body, shopId, allowCustomerId) {
+  const fieldErrors = {}; // field name → error message
+
+  // --- Customer: either an existing customer (customerId) or a name + phone ---
+  let existingCustomer = null;
+  const customerName = (body.customerName || '').trim();
+  const customerPhone = String(body.customerPhone || '').replace(/\s/g, '');
+
+  if (allowCustomerId && body.customerId) {
+    // The customer must belong to THIS shop
+    const customerId = Number(body.customerId);
+    if (Number.isInteger(customerId)) {
+      existingCustomer = await prisma.customer.findFirst({ where: { id: customerId, shopId } });
+    }
+    if (!existingCustomer) {
+      fieldErrors.customerId = 'Customer not found in your shop';
+    }
+  } else {
+    if (!customerName) {
+      fieldErrors.customerName = 'Customer name is required';
+    }
+    if (!customerPhone) {
+      fieldErrors.customerPhone = 'Phone number is required';
+    } else if (!/^\d{10}$/.test(customerPhone)) {
+      fieldErrors.customerPhone = 'Phone number must have exactly 10 digits';
+    }
+  }
+
+  // --- Device ---
+  const deviceType = (body.deviceType || '').trim() || 'Phone';
+  const deviceBrand = (body.deviceBrand || '').trim();
+  const deviceModel = (body.deviceModel || '').trim();
+  if (!deviceBrand) {
+    fieldErrors.deviceBrand = 'Device brand is required';
+  }
+
+  // --- Category (optional): must belong to THIS shop ---
+  let categoryId = null;
+  if (body.categoryId) {
+    const requestedCategoryId = Number(body.categoryId);
+    let category = null;
+    if (Number.isInteger(requestedCategoryId)) {
+      category = await prisma.repairCategory.findFirst({ where: { id: requestedCategoryId, shopId } });
+    }
+    if (!category) {
+      fieldErrors.categoryId = 'Category not found in your shop';
+    } else {
+      categoryId = category.id;
+    }
+  }
+
+  // --- Problem description (optional, BR-01) ---
+  const problemDescription = (body.problemDescription || '').trim() || null;
+
+  // --- Price (optional, BR-01): empty → null, otherwise a whole number >= 0 ---
+  let price = null;
+  if (body.price !== undefined && body.price !== null && body.price !== '') {
+    price = Number(body.price);
+    if (!Number.isInteger(price) || price < 0) {
+      fieldErrors.price = 'Price must be a whole number of DA, 0 or more';
+    }
+  }
+
+  // --- Accessories (optional): a list of labels like "Charger" ---
+  let accessoryLabels = [];
+  if (body.accessories !== undefined) {
+    if (!Array.isArray(body.accessories)) {
+      fieldErrors.accessories = 'Accessories must be a list';
+    } else {
+      // Keep non-empty labels, without duplicates
+      const cleaned = body.accessories.map((label) => String(label).trim()).filter((label) => label !== '');
+      accessoryLabels = [...new Set(cleaned)];
+    }
+  }
+
+  return {
+    fieldErrors,
+    values: {
+      existingCustomer,
+      customerName,
+      customerPhone,
+      deviceType,
+      deviceBrand,
+      deviceModel,
+      categoryId,
+      problemDescription,
+      price,
+      accessoryLabels,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -135,86 +233,28 @@ router.get('/', async (req, res) => {
 // ---------------------------------------------------------------------------
 router.post('/', async (req, res) => {
   try {
-    const body = req.body;
     const shopId = req.shop.id;
-    const fieldErrors = {}; // field name → error message
 
-    // --- Customer: either an existing customer (customerId) or a new one (name + phone) ---
-    let existingCustomer = null;
-    const customerName = (body.customerName || '').trim();
-    const customerPhone = String(body.customerPhone || '').replace(/\s/g, '');
-
-    if (body.customerId) {
-      // The customer must belong to THIS shop
-      const customerId = Number(body.customerId);
-      if (Number.isInteger(customerId)) {
-        existingCustomer = await prisma.customer.findFirst({ where: { id: customerId, shopId } });
-      }
-      if (!existingCustomer) {
-        fieldErrors.customerId = 'Customer not found in your shop';
-      }
-    } else {
-      if (!customerName) {
-        fieldErrors.customerName = 'Customer name is required';
-      }
-      if (!customerPhone) {
-        fieldErrors.customerPhone = 'Phone number is required';
-      } else if (!/^\d{10}$/.test(customerPhone)) {
-        fieldErrors.customerPhone = 'Phone number must have exactly 10 digits';
-      }
-    }
-
-    // --- Device ---
-    const deviceType = (body.deviceType || '').trim() || 'Phone';
-    const deviceBrand = (body.deviceBrand || '').trim();
-    const deviceModel = (body.deviceModel || '').trim();
-    if (!deviceBrand) {
-      fieldErrors.deviceBrand = 'Device brand is required';
-    }
-
-    // --- Category (optional): must belong to THIS shop ---
-    let categoryId = null;
-    if (body.categoryId) {
-      const requestedCategoryId = Number(body.categoryId);
-      let category = null;
-      if (Number.isInteger(requestedCategoryId)) {
-        category = await prisma.repairCategory.findFirst({ where: { id: requestedCategoryId, shopId } });
-      }
-      if (!category) {
-        fieldErrors.categoryId = 'Category not found in your shop';
-      } else {
-        categoryId = category.id;
-      }
-    }
-
-    // --- Problem description (optional, BR-01) ---
-    const problemDescription = (body.problemDescription || '').trim() || null;
-
-    // --- Price (optional, BR-01): empty → null, otherwise a whole number >= 0 ---
-    let price = null;
-    if (body.price !== undefined && body.price !== null && body.price !== '') {
-      price = Number(body.price);
-      if (!Number.isInteger(price) || price < 0) {
-        fieldErrors.price = 'Price must be a whole number of DA, 0 or more';
-      }
-    }
-
-    // --- Accessories (optional): a list of labels like "Charger" ---
-    let accessoryLabels = [];
-    if (body.accessories !== undefined) {
-      if (!Array.isArray(body.accessories)) {
-        fieldErrors.accessories = 'Accessories must be a list';
-      } else {
-        // Keep non-empty labels, without duplicates
-        const cleaned = body.accessories.map((label) => String(label).trim()).filter((label) => label !== '');
-        accessoryLabels = [...new Set(cleaned)];
-      }
-    }
+    // Check every field (a returning customer can be picked with customerId)
+    const { fieldErrors, values } = await validateRepairFields(req.body, shopId, true);
 
     // Stop here if any field is wrong
     if (Object.keys(fieldErrors).length > 0) {
       return res.status(400).json({ error: 'Please fix the highlighted fields', fields: fieldErrors });
     }
+
+    const {
+      existingCustomer,
+      customerName,
+      customerPhone,
+      deviceType,
+      deviceBrand,
+      deviceModel,
+      categoryId,
+      problemDescription,
+      price,
+      accessoryLabels,
+    } = values;
 
     // --- Save everything in ONE transaction (all or nothing) ---
     const repair = await prisma.$transaction(
@@ -299,6 +339,129 @@ router.get('/:id', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Could not load the repair' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// PUT /api/repairs/:id → edit one repair of this shop
+// Changes the customer (name, phone), the device (type, brand, model), the category,
+// the problem description, the accessories and the price.
+// The code, the status and the tracking token are NEVER changed here.
+// ---------------------------------------------------------------------------
+router.put('/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ error: 'id must be a number' });
+    }
+    const shopId = req.shop.id;
+
+    // The repair must belong to THIS shop (otherwise it is "not found")
+    const repair = await prisma.repair.findFirst({
+      where: { id, shopId },
+      include: { payments: true },
+    });
+    if (!repair) {
+      return res.status(404).json({ error: 'Repair not found' });
+    }
+
+    // Same checks as POST (but no customerId: we edit the customer of this repair)
+    const { fieldErrors, values } = await validateRepairFields(req.body || {}, shopId, false);
+
+    // The phone must not belong to ANOTHER customer of this shop
+    if (!fieldErrors.customerPhone) {
+      const otherCustomer = await prisma.customer.findFirst({
+        where: { shopId, phone: values.customerPhone, NOT: { id: repair.customerId } },
+      });
+      if (otherCustomer) {
+        fieldErrors.customerPhone = `This phone number already belongs to another customer (${otherCustomer.name})`;
+      }
+    }
+
+    // The price cannot go below what the customer already paid (BR-03)
+    const totalPaid = repair.payments.reduce((sum, payment) => sum + payment.amount, 0);
+    if (!fieldErrors.price && repair.payments.length > 0) {
+      if (values.price === null) {
+        fieldErrors.price = 'Price is required because this repair already has payments';
+      } else if (values.price < totalPaid) {
+        fieldErrors.price = `Price cannot be lower than the amount already paid (${totalPaid} DA)`;
+      }
+    }
+
+    // Stop here if any field is wrong
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).json({ error: 'Please fix the highlighted fields', fields: fieldErrors });
+    }
+
+    // --- Save everything in ONE transaction (all or nothing) ---
+    const updatedRepair = await prisma.$transaction(
+      async (tx) => {
+        // 1. The customer of this repair (the same person, so their other repairs show the fix too)
+        await tx.customer.update({
+          where: { id: repair.customerId },
+          data: { name: values.customerName, phone: values.customerPhone },
+        });
+
+        // 2. The device of this repair
+        await tx.device.update({
+          where: { id: repair.deviceId },
+          data: { type: values.deviceType, brand: values.deviceBrand, model: values.deviceModel || null },
+        });
+
+        // 3. Replace all the accessories with the new list
+        await tx.accessory.deleteMany({ where: { repairId: repair.id } });
+
+        // 4. The repair itself, then send back the full repair like GET /:id
+        return tx.repair.update({
+          where: { id: repair.id },
+          data: {
+            categoryId: values.categoryId,
+            problemDescription: values.problemDescription,
+            price: values.price,
+            accessories: { create: values.accessoryLabels.map((label) => ({ label })) },
+          },
+          include: REPAIR_DETAILS_INCLUDE,
+        });
+      },
+      { maxWait: 10000, timeout: 15000 } // Neon can be slow to wake up, give it time
+    );
+
+    res.status(200).json(updatedRepair);
+  } catch (error) {
+    // P2002 = unique rule broken (the phone was taken by another customer in the meantime)
+    if (error.code === 'P2002') {
+      const message = 'This phone number already belongs to another customer';
+      return res.status(400).json({ error: message, fields: { customerPhone: message } });
+    }
+    console.error(error);
+    res.status(500).json({ error: 'Could not update the repair' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// DELETE /api/repairs/:id → delete one repair of this shop
+// Its accessories, status history, payments and warranty are deleted too (onDelete: Cascade).
+// The customer and the device are kept (they can have other repairs).
+// ---------------------------------------------------------------------------
+router.delete('/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ error: 'id must be a number' });
+    }
+
+    // The repair must belong to THIS shop (otherwise it is "not found")
+    const repair = await prisma.repair.findFirst({ where: { id, shopId: req.shop.id } });
+    if (!repair) {
+      return res.status(404).json({ error: 'Repair not found' });
+    }
+
+    await prisma.repair.delete({ where: { id: repair.id } });
+
+    res.status(200).json({ message: `Repair ${repair.code} deleted` });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Could not delete the repair' });
   }
 });
 
