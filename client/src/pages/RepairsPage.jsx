@@ -1,10 +1,11 @@
 // RepairsPage.jsx
 // The list of repairs of the logged-in shop (like design/screens/2-repairs-list.html):
 // search box, status filter, date filter, and a table. Shows a friendly message when empty.
-// Each row has a ☰ menu: View details, Edit, Delete.
+// Clicking a row opens its details. Each row has a ☰ menu: Edit, Delete.
+// The search box can be prefilled from the address, e.g. /repairs?search=0555123456.
 
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { deleteRepair, getRepairs } from '../services/api.js';
 import { REPAIR_STATUSES } from '../utils/repairStatuses.js';
 import { formatPrice } from '../utils/formatPrice.js';
@@ -50,8 +51,10 @@ function RepairsPage() {
   const location = useLocation();
   const navigate = useNavigate(); // used to open a repair when its row is clicked
 
-  // Filters
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+
+  // Filters (the search starts with ?search= from the address, if any)
+  const [search, setSearch] = useState(searchParams.get('search') || '');
   const [status, setStatus] = useState('');
   const [date, setDate] = useState('all');
 
@@ -264,14 +267,19 @@ function RepairsPage() {
                     <StatusTag status={repair.status} />
                   </td>
                   <td className="px-6 py-3.5">
-                    {repair.price === null ? (
-                      <span className="text-muted">{formatPrice(null)}</span>
-                    ) : (
+                    {/* The final cost with "final" if it exists, otherwise the estimate with "est." */}
+                    {repair.finalPrice !== null ? (
+                      <>
+                        <b className="font-semibold">{formatPrice(repair.finalPrice)}</b>{' '}
+                        <small className="text-xs text-muted">final</small>
+                      </>
+                    ) : repair.price !== null ? (
                       <>
                         <b className="font-semibold">{formatPrice(repair.price)}</b>{' '}
-                        {/* "final" once the device is delivered, otherwise it is an estimate */}
-                        <small className="text-xs text-muted">{repair.status === 'DELIVERED' ? 'final' : 'est.'}</small>
+                        <small className="text-xs text-muted">est.</small>
                       </>
+                    ) : (
+                      <span className="text-muted">{formatPrice(null)}</span>
                     )}
                   </td>
 
@@ -297,12 +305,6 @@ function RepairsPage() {
                       {/* The menu opens below the button, like the design */}
                       {openMenuId === repair.id && (
                         <div className="absolute right-0 top-12 z-10 flex min-w-[176px] flex-col rounded-lg border border-line bg-white p-1 text-left shadow-lg">
-                          <Link
-                            to={`/repairs/${repair.id}`}
-                            className="flex min-h-[40px] items-center rounded-md px-3 font-medium text-ink hover:bg-slate-100"
-                          >
-                            View details
-                          </Link>
                           {/* Opens the details page with the Edit popup already open */}
                           <Link
                             to={`/repairs/${repair.id}`}

@@ -1,19 +1,19 @@
 // RepairDetailsPage.jsx
 // The details of one repair (like design/screens/3-repair-details.html):
-// customer, device, accessories, problem, category, price, a clickable status step bar,
-// a "Cancel repair" button and the status history (newest first).
+// a clickable status step bar with a "Cancel repair" button, the Customer and Device cards,
+// Diagnosis, Parts to be used (coming soon), the status history (newest first)
+// and the financial summary (original estimate, final cost, paid, remaining).
 // "Edit Repair" opens a popup to change the repair; "Delete" removes it after a confirmation.
-// Payments and warranty come later ("Coming soon").
 
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { deleteRepair, getRepair, updateRepairStatus } from '../services/api.js';
 import { getStatusInfo } from '../utils/repairStatuses.js';
-import { formatPrice } from '../utils/formatPrice.js';
 import { formatDateTime } from '../utils/formatDate.js';
 import StatusTag from '../components/StatusTag.jsx';
 import StatusStepBar from '../components/StatusStepBar.jsx';
 import EditRepairModal from '../components/EditRepairModal.jsx';
+import FinancialSummary from '../components/FinancialSummary.jsx';
 
 // "Samsung" + "Galaxy A52" → "Samsung Galaxy A52"
 function deviceName(device) {
@@ -181,26 +181,22 @@ function RepairDetailsPage() {
 
         {/* Edit Repair and Delete buttons (top right, like the design) */}
         <div className="flex gap-2">
+          {/* Same shape as the design's button: white, grey border, 44px high (like the back button) */}
           <button
             type="button"
             onClick={() => setEditOpen(true)}
             disabled={deleting}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-field bg-white px-3.5 font-semibold text-ink hover:border-brand disabled:opacity-50"
+            className="inline-flex h-11 items-center rounded-lg border border-field bg-white px-3.5 font-semibold text-ink hover:border-brand disabled:opacity-50"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
-            </svg>
             Edit Repair
           </button>
+          {/* Same shape, red text and red border */}
           <button
             type="button"
             onClick={handleDelete}
             disabled={deleting}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-red-200 bg-white px-3.5 font-semibold text-danger hover:bg-red-50 disabled:opacity-50"
+            className="inline-flex h-11 items-center rounded-lg border border-danger bg-white px-3.5 font-semibold text-danger hover:bg-red-50 disabled:opacity-50"
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
-            </svg>
             {deleting ? 'Deleting...' : 'Delete'}
           </button>
         </div>
@@ -249,7 +245,7 @@ function RepairDetailsPage() {
         )}
       </section>
 
-      {/* Main grid: details on the left (2/3), payments and warranty on the right (1/3) */}
+      {/* Main grid: details on the left (2/3), financial summary on the right (1/3) */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
         <div className="flex flex-col gap-6 xl:col-span-2">
           {/* Customer and device cards */}
@@ -264,12 +260,16 @@ function RepairDetailsPage() {
                 {repair.customer.phone}
               </div>
 
-              {/* How many repairs this customer has in this shop (counted by the server) */}
+              {/* How many repairs this customer has in this shop (counted by the server).
+                  The link opens the Repairs list searched by this customer's phone. */}
               <div className="mt-3 border-t border-line pt-3 text-[13px] text-muted">
                 Customer repair history ·{' '}
-                <b className="font-semibold text-ink">
+                <Link
+                  to={`/repairs?search=${encodeURIComponent(repair.customer.phone)}`}
+                  className="font-semibold text-brand-dark underline hover:text-brand"
+                >
                   {repairCount} {repairCount === 1 ? 'repair' : 'repairs'}
-                </b>
+                </Link>
               </div>
             </section>
 
@@ -279,31 +279,48 @@ function RepairDetailsPage() {
               <p className="mt-2 text-slate-600">
                 <b className="font-semibold text-ink">Type:</b> {repair.device.type}
               </p>
+              {/* "Condition" = the repair category, like the design ("Condition: Software") */}
+              <p className="mt-2 text-slate-600">
+                <b className="font-semibold text-ink">Condition:</b> {repair.category ? repair.category.name : 'Not specified'}
+              </p>
               <p className="mt-2 text-slate-600">
                 <b className="font-semibold text-ink">Accessories:</b> {accessoriesText}
               </p>
             </section>
           </div>
 
-          {/* Repair details: problem, category, price */}
+          {/* Diagnosis: the problem description only */}
           <section className="rounded-xl border border-line bg-white px-6 py-5">
-            <div className={cardTitleClass}>Problem</div>
+            <div className={cardTitleClass}>Diagnosis</div>
             <div className="mt-3 rounded-lg border-l-4 border-blue-400 bg-brand-pale px-4 py-3">
-              {repair.problemDescription || <span className="text-muted">No description yet</span>}
+              {repair.problemDescription || <span className="text-muted">No diagnosis yet</span>}
             </div>
+          </section>
 
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <div className={cardTitleClass}>Category</div>
-                <div className="mt-1 font-semibold">
-                  {repair.category ? repair.category.name : <span className="font-normal text-muted">No category</span>}
-                </div>
-              </div>
-              <div>
-                <div className={cardTitleClass}>Price</div>
-                <div className={`mt-1 ${repair.price === null ? 'text-muted' : 'font-semibold'}`}>{formatPrice(repair.price)}</div>
-              </div>
+          {/* Parts to be used (parts are built in a later feature, so the table is empty for now) */}
+          <section className="rounded-xl border border-line bg-white">
+            <div className="flex items-start justify-between gap-3 px-6 pb-3.5 pt-5">
+              <div className={`${cardTitleClass} mt-1`}>Parts to be used</div>
+              {/* Disabled link; the wrapper shows the "Coming soon" tooltip */}
+              <span title="Coming soon" className="cursor-not-allowed">
+                <button type="button" disabled className="pointer-events-none text-[13px] font-semibold text-brand-dark opacity-60">
+                  + Add from inventory
+                </button>
+              </span>
             </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[480px] border-collapse">
+                <thead>
+                  <tr className="bg-page text-left text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    <th className="border-y border-line px-6 py-1.5">Part name</th>
+                    <th className="border-y border-line px-6 py-1.5">Qty</th>
+                    <th className="border-y border-line px-6 py-1.5">Unit price</th>
+                    <th className="border-y border-line px-6 py-1.5 text-right">Total</th>
+                  </tr>
+                </thead>
+              </table>
+            </div>
+            <p className="px-6 py-6 text-center text-muted">No parts recorded for this repair.</p>
           </section>
 
           {/* Status history timeline (newest first, the API already sorts it) */}
@@ -332,21 +349,9 @@ function RepairDetailsPage() {
           </section>
         </div>
 
-        {/* Right column: payments and warranty (built in a later feature) */}
+        {/* Right column: financial summary */}
         <div className="flex flex-col gap-6">
-          <section className="flex flex-col gap-3 rounded-xl bg-navy p-6 text-white">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">Payments</div>
-            <div className="flex items-baseline justify-between text-slate-200">
-              <span>Price</span>
-              <b className="text-xl font-semibold text-white">{formatPrice(repair.price)}</b>
-            </div>
-            <p className="rounded-lg bg-white/10 px-3 py-3 text-slate-200">Coming soon</p>
-          </section>
-
-          <section className="rounded-xl border border-line bg-white px-6 py-5">
-            <div className={cardTitleClass}>Warranty</div>
-            <p className="mt-3 rounded-lg border border-dashed border-field bg-page px-4 py-3 text-muted">Coming soon</p>
-          </section>
+          <FinancialSummary repair={repair} />
         </div>
       </div>
 

@@ -3,24 +3,17 @@
 // Past steps are green with a check mark, the current step is blue with its number,
 // future steps are grey. Clicking a step calls onSelect(status).
 // Cancelled is not a step: when the repair is cancelled, no step is highlighted.
+// An old "Under Diagnosis" repair is shown on the "In Progress" step.
 
-// The 6 steps, in order (values from the RepairStatus enum)
-const STEPS = [
-  { value: 'RECEIVED', label: 'Received' },
-  { value: 'UNDER_DIAGNOSIS', label: 'Under Diagnosis' },
-  { value: 'WAITING_FOR_PARTS', label: 'Waiting for Parts' },
-  { value: 'IN_PROGRESS', label: 'In Progress' },
-  { value: 'READY_FOR_PICKUP', label: 'Ready for Pickup' },
-  { value: 'DELIVERED', label: 'Delivered' },
-];
+import { STATUS_STEPS, normalizeStatus } from '../utils/repairStatuses.js';
 
 function StatusStepBar({ currentStatus, onSelect, disabled }) {
   // Position of the current step (-1 when the repair is cancelled)
-  const currentIndex = STEPS.findIndex((step) => step.value === currentStatus);
+  const currentIndex = STATUS_STEPS.findIndex((step) => step.value === normalizeStatus(currentStatus));
 
   return (
     <div className="flex" role="group" aria-label="Repair status">
-      {STEPS.map((step, index) => {
+      {STATUS_STEPS.map((step, index) => {
         const isPast = currentIndex !== -1 && index < currentIndex;
         const isCurrent = index === currentIndex;
 

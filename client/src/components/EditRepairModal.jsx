@@ -1,6 +1,7 @@
 // EditRepairModal.jsx
 // The "Edit repair" popup of the Repair details page (like the modal in design/screens/3-repair-details.html).
-// Sections: Customer, Device and problem, Accessories, Price. All fields are prefilled.
+// Sections: Customer, Device and problem, Accessories, Cost (original estimate + final cost).
+// All fields are prefilled.
 // The server checks every field again; its messages are shown under each field.
 // Props: repair (the repair to edit), onClose(), onSaved(updatedRepair).
 
@@ -9,6 +10,7 @@ import { getRepairCategories, updateRepair } from '../services/api.js';
 import { ACCESSORY_OPTIONS, DEVICE_TYPES } from '../utils/repairOptions.js';
 import Chip from './Chip.jsx';
 import TextField from './TextField.jsx';
+import MoneyField from './MoneyField.jsx';
 
 // Shared style of the white sections and their titles
 const sectionClass = 'rounded-xl border border-line bg-white p-6';
@@ -29,7 +31,8 @@ function EditRepairModal({ repair, onClose, onSaved }) {
   const [problemDescription, setProblemDescription] = useState(repair.problemDescription || '');
   const [accessories, setAccessories] = useState(savedLabels.filter((label) => ACCESSORY_OPTIONS.includes(label)));
   const [otherAccessories, setOtherAccessories] = useState(otherLabels.join(', '));
-  const [price, setPrice] = useState(repair.price === null ? '' : String(repair.price));
+  const [price, setPrice] = useState(repair.price === null ? '' : String(repair.price)); // original estimate
+  const [finalPrice, setFinalPrice] = useState(repair.finalPrice === null ? '' : String(repair.finalPrice));
 
   // --- Form state ---
   const [categories, setCategories] = useState([]);
@@ -88,7 +91,8 @@ function EditRepairModal({ repair, onClose, onSaved }) {
       deviceModel,
       categoryId,
       problemDescription,
-      price, // "" = price not yet determined
+      price, // original estimate, "" = not known yet
+      finalPrice, // final cost, "" = not known yet
       accessories: [...accessories, ...extraLabels],
     };
 
@@ -240,31 +244,14 @@ function EditRepairModal({ repair, onClose, onSaved }) {
               {fieldErrors.accessories && <small className="mt-1.5 block text-xs text-danger">{fieldErrors.accessories}</small>}
             </section>
 
-            {/* ---------- Price ---------- */}
+            {/* ---------- Cost: original estimate + final cost, side by side ---------- */}
             <section className={sectionClass}>
-              <h3 className={sectionTitleClass}>Price</h3>
-              <label className="flex flex-col gap-1.5 sm:max-w-xs">
-                <span className="sr-only">Price in DA</span>
-                <div className="relative flex items-center">
-                  <input
-                    type="number"
-                    min="0"
-                    step="100"
-                    placeholder="Leave empty if not known yet"
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    className={`min-h-[44px] w-full rounded-md border bg-white pl-3 pr-11 ${
-                      fieldErrors.price ? 'border-danger ring-1 ring-danger' : 'border-field'
-                    }`}
-                  />
-                  <em className="absolute right-3 font-semibold not-italic text-muted">DA</em>
-                </div>
-                {fieldErrors.price ? (
-                  <small className="text-xs text-danger">{fieldErrors.price}</small>
-                ) : (
-                  <small className="text-xs text-muted">Leave empty to show "Price not yet determined".</small>
-                )}
-              </label>
+              <h3 className={sectionTitleClass}>Cost</h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <MoneyField label="Original estimate" value={price} onChange={setPrice} error={fieldErrors.price} />
+                <MoneyField label="Final cost" value={finalPrice} onChange={setFinalPrice} error={fieldErrors.finalPrice} />
+              </div>
+              <p className="mt-2 text-xs text-muted">The remaining balance updates automatically from what the customer already paid.</p>
             </section>
           </div>
 

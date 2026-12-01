@@ -97,7 +97,8 @@ model Repair {
   trackingToken      String       @unique // random, unguessable, for the public tracking page
   status             RepairStatus @default(RECEIVED)
   problemDescription String?
-  price              Int? // null = "Price not yet determined"
+  price              Int? // original estimate; null = "Price not yet determined"
+  finalPrice         Int? // final cost (optional); when set, the balance is computed from it
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 

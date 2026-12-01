@@ -3,7 +3,7 @@
 // GET  /api/repairs?search=&status=&date= → list with search and filters
 // POST /api/repairs                       → create a repair (customer, device, accessories, first status)
 // GET  /api/repairs/:id                   → one repair (404 if it belongs to another shop)
-// PUT  /api/repairs/:id                   → edit customer, device, problem, category, accessories, price
+// PUT  /api/repairs/:id                   → edit customer, device, problem, category, accessories, estimate, final cost
 // DELETE /api/repairs/:id                 → delete a repair (its accessories, history, payments, warranty too)
 // PATCH /api/repairs/:id/status           → change the status and save it in the status history
 
@@ -17,12 +17,13 @@ const router = express.Router();
 // Every route in this file needs a logged-in user with a shop
 router.use(verifyFirebaseToken, requireShop);
 
-// The allowed status values (same as the RepairStatus enum in schema.prisma)
+// The statuses the app uses: the 5 steps of the design + CANCELLED.
+// UNDER_DIAGNOSIS still exists in the database enum (old repairs keep it),
+// but it can no longer be chosen; the app shows it as "In Progress".
 const REPAIR_STATUSES = [
   'RECEIVED',
-  'UNDER_DIAGNOSIS',
-  'WAITING_FOR_PARTS',
   'IN_PROGRESS',
+  'WAITING_FOR_PARTS',
   'READY_FOR_PICKUP',
   'DELIVERED',
   'CANCELLED',
@@ -186,7 +187,12 @@ router.get('/', async (req, res) => {
 
     // Status filter
     if (status) {
-      where.status = status;
+      if (status === 'IN_PROGRESS') {
+        // Old repairs "Under Diagnosis" are shown as "In Progress", so find them too
+        where.status = { in: ['IN_PROGRESS', 'UNDER_DIAGNOSIS'] };
+      } else {
+        where.status = status;
+      }
     }
 
     // Date filter
@@ -345,7 +351,7 @@ router.get('/:id', async (req, res) => {
 // ---------------------------------------------------------------------------
 // PUT /api/repairs/:id → edit one repair of this shop
 // Changes the customer (name, phone), the device (type, brand, model), the category,
-// the problem description, the accessories and the price.
+// the problem description, the accessories, the original estimate (price) and the final cost (finalPrice).
 // The code, the status and the tracking token are NEVER changed here.
 // ---------------------------------------------------------------------------
 router.put('/:id', async (req, res) => {
@@ -378,13 +384,26 @@ router.put('/:id', async (req, res) => {
       }
     }
 
-    // The price cannot go below what the customer already paid (BR-03)
+    // --- Final cost (optional, PUT only): empty → null, otherwise a whole number >= 0 ---
+    const body = req.body || {};
+    let finalPrice = null;
+    if (body.finalPrice !== undefined && body.finalPrice !== null && body.finalPrice !== '') {
+      finalPrice = Number(body.finalPrice);
+      if (!Number.isInteger(finalPrice) || finalPrice < 0) {
+        fieldErrors.finalPrice = 'Final cost must be a whole number of DA, 0 or more';
+      }
+    }
+
+    // The amount due (final cost if there is one, otherwise the estimate)
+    // cannot be empty or go below what the customer already paid (BR-03)
     const totalPaid = repair.payments.reduce((sum, payment) => sum + payment.amount, 0);
-    if (!fieldErrors.price && repair.payments.length > 0) {
-      if (values.price === null) {
+    if (!fieldErrors.price && !fieldErrors.finalPrice && repair.payments.length > 0) {
+      const amountDue = finalPrice !== null ? finalPrice : values.price;
+      const dueField = finalPrice !== null ? 'finalPrice' : 'price'; // show the error under this field
+      if (amountDue === null) {
         fieldErrors.price = 'Price is required because this repair already has payments';
-      } else if (values.price < totalPaid) {
-        fieldErrors.price = `Price cannot be lower than the amount already paid (${totalPaid} DA)`;
+      } else if (amountDue < totalPaid) {
+        fieldErrors[dueField] = `Cannot be lower than the amount already paid (${totalPaid} DA)`;
       }
     }
 
@@ -417,7 +436,8 @@ router.put('/:id', async (req, res) => {
           data: {
             categoryId: values.categoryId,
             problemDescription: values.problemDescription,
-            price: values.price,
+            price: values.price, // original estimate
+            finalPrice,
             accessories: { create: values.accessoryLabels.map((label) => ({ label })) },
           },
           include: REPAIR_DETAILS_INCLUDE,
