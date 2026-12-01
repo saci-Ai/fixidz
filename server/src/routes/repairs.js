@@ -3,6 +3,7 @@
 // GET  /api/repairs?search=&status=&date= → list with search and filters
 // POST /api/repairs                       → create a repair (customer, device, accessories, first status)
 // GET  /api/repairs/:id                   → one repair (404 if it belongs to another shop)
+// PATCH /api/repairs/:id/status           → change the status and save it in the status history
 
 import crypto from 'crypto';
 import express from 'express';
@@ -24,6 +25,17 @@ const REPAIR_STATUSES = [
   'DELIVERED',
   'CANCELLED',
 ];
+
+// Everything the Repair details page needs (used by GET /:id and PATCH /:id/status)
+const REPAIR_DETAILS_INCLUDE = {
+  customer: true,
+  device: true,
+  category: true,
+  accessories: true,
+  statusHistory: { orderBy: { changedAt: 'desc' } }, // newest first
+  payments: true,
+  warranty: true,
+};
 
 // The allowed values of the date filter
 const DATE_FILTERS = ['all', 'today', 'week', 'month'];
@@ -276,15 +288,7 @@ router.get('/:id', async (req, res) => {
     // findFirst with shopId: a repair of another shop is simply "not found"
     const repair = await prisma.repair.findFirst({
       where: { id, shopId: req.shop.id },
-      include: {
-        customer: true,
-        device: true,
-        category: true,
-        accessories: true,
-        statusHistory: { orderBy: { changedAt: 'asc' } },
-        payments: true,
-        warranty: true,
-      },
+      include: REPAIR_DETAILS_INCLUDE,
     });
 
     if (!repair) {
@@ -295,6 +299,68 @@ router.get('/:id', async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Could not load the repair' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// PATCH /api/repairs/:id/status → change the status of one repair of this shop
+// Body: { status: "IN_PROGRESS" }
+// ---------------------------------------------------------------------------
+router.patch('/:id/status', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ error: 'id must be a number' });
+    }
+
+    // The new status must be one of the 7 allowed values
+    const status = req.body ? req.body.status : undefined;
+    if (!REPAIR_STATUSES.includes(status)) {
+      const message = `status must be one of: ${REPAIR_STATUSES.join(', ')}`;
+      return res.status(400).json({ error: message, fields: { status: message } });
+    }
+
+    // Update the repair and add the history row in ONE transaction (all or nothing).
+    // The transaction returns { notFound }, { sameStatus } or { repair }.
+    const result = await prisma.$transaction(
+      async (tx) => {
+        // 1. The repair must belong to THIS shop (otherwise it is "not found")
+        const repair = await tx.repair.findFirst({ where: { id, shopId: req.shop.id } });
+        if (!repair) {
+          return { notFound: true };
+        }
+
+        // 2. Nothing to change → do not add a duplicate history row
+        if (repair.status === status) {
+          return { sameStatus: true };
+        }
+
+        // 3. Save the new status and a status history row (changedAt = now, date and time)
+        await tx.repair.update({ where: { id: repair.id }, data: { status } });
+        await tx.statusHistory.create({ data: { repairId: repair.id, status } });
+
+        // 4. Send back the full repair, like GET /:id
+        const updatedRepair = await tx.repair.findUnique({
+          where: { id: repair.id },
+          include: REPAIR_DETAILS_INCLUDE,
+        });
+        return { repair: updatedRepair };
+      },
+      { maxWait: 10000, timeout: 15000 } // Neon can be slow to wake up, give it time
+    );
+
+    if (result.notFound) {
+      return res.status(404).json({ error: 'Repair not found' });
+    }
+    if (result.sameStatus) {
+      const message = `The repair is already ${status}`;
+      return res.status(400).json({ error: message, fields: { status: message } });
+    }
+
+    res.status(200).json(result.repair);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Could not change the status' });
   }
 });
 

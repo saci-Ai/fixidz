@@ -9,6 +9,7 @@ import LoginPage from './pages/LoginPage.jsx';
 import SignupPage from './pages/SignupPage.jsx';
 import RepairsPage from './pages/RepairsPage.jsx';
 import NewRepairPage from './pages/NewRepairPage.jsx';
+import RepairDetailsPage from './pages/RepairDetailsPage.jsx';
 
 function App() {
   return (
@@ -27,6 +28,7 @@ function App() {
       >
         <Route path="/repairs" element={<RepairsPage />} />
         <Route path="/repairs/new" element={<NewRepairPage />} />
+        <Route path="/repairs/:id" element={<RepairDetailsPage />} />
       </Route>
 
       {/* Anything else → Repairs (ProtectedRoute sends to Login if needed) */}

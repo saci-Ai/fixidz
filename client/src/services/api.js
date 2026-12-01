@@ -86,6 +86,11 @@ export function createRepair(repairData) {
   return request('/api/repairs', { method: 'POST', body: JSON.stringify(repairData) });
 }
 
+// Change the status of a repair (e.g. "IN_PROGRESS") → returns the updated repair
+export function updateRepairStatus(id, status) {
+  return request(`/api/repairs/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+}
+
 // ----- Customers -----
 
 // Find returning customers by name or phone

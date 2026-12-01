@@ -3,7 +3,7 @@
 // search box, status filter, date filter, and a table. Shows a friendly message when empty.
 
 import { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getRepairs } from '../services/api.js';
 import { REPAIR_STATUSES } from '../utils/repairStatuses.js';
 import { formatPrice } from '../utils/formatPrice.js';
@@ -47,6 +47,7 @@ const selectClass = 'min-h-[44px] rounded-md border border-field bg-white px-3 t
 
 function RepairsPage() {
   const location = useLocation();
+  const navigate = useNavigate(); // used to open a repair when its row is clicked
 
   // Filters
   const [search, setSearch] = useState('');
@@ -186,7 +187,12 @@ function RepairsPage() {
             </thead>
             <tbody>
               {repairs.map((repair) => (
-                <tr key={repair.id} className="border-b border-line last:border-b-0 hover:bg-page">
+                // Clicking anywhere on the row opens the details page of this repair
+                <tr
+                  key={repair.id}
+                  onClick={() => navigate(`/repairs/${repair.id}`)}
+                  className="cursor-pointer border-b border-line last:border-b-0 hover:bg-page"
+                >
                   <td className="px-6 py-3.5">
                     <div className="flex items-center gap-3">
                       <span
@@ -197,7 +203,10 @@ function RepairsPage() {
                         {getInitials(repair.customer.name)}
                       </span>
                       <div>
-                        <b className="font-semibold">{repair.customer.name}</b>
+                        {/* A real link too, so keyboard users can open the repair */}
+                        <Link to={`/repairs/${repair.id}`} className="font-semibold hover:underline">
+                          {repair.customer.name}
+                        </Link>
                         <small className="block text-xs text-muted">
                           {repair.customer.phone} · {repair.code}
                         </small>
