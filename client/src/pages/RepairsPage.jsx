@@ -60,6 +60,9 @@ function RepairsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Id of the repair whose Actions menu is open (null = all menus closed)
+  const [openMenuId, setOpenMenuId] = useState(null);
+
   // Message sent by the New repair page after a successful save
   const successMessage = location.state && location.state.message;
 
@@ -88,14 +91,31 @@ function RepairsPage() {
     };
   }, [search, status, date]);
 
+  // Close the open Actions menu when the user clicks anywhere else or presses Escape
+  useEffect(() => {
+    if (openMenuId === null) return;
+
+    function closeMenu() {
+      setOpenMenuId(null);
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setOpenMenuId(null);
+    }
+
+    document.addEventListener('click', closeMenu);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('click', closeMenu);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [openMenuId]);
+
   // Reset every filter
   function clearFilters() {
     setSearch('');
     setStatus('');
     setDate('all');
   }
-
-  const hasFilters = search !== '' || status !== '' || date !== 'all';
 
   return (
     <>
@@ -166,11 +186,10 @@ function RepairsPage() {
             </select>
           </label>
 
-          {hasFilters && (
-            <button type="button" onClick={clearFilters} className="min-h-[44px] text-[13px] font-semibold text-brand-dark hover:underline">
-              Clear filters
-            </button>
-          )}
+          {/* Always visible, like the design: resets search, status and date */}
+          <button type="button" onClick={clearFilters} className="min-h-[44px] text-[13px] font-semibold text-brand-dark hover:underline">
+            Clear filters
+          </button>
         </div>
 
         {/* Table of repairs */}
@@ -183,6 +202,7 @@ function RepairsPage() {
                 <th className="border-b border-line px-6 py-1.5">Received</th>
                 <th className="border-b border-line px-6 py-1.5">Status</th>
                 <th className="border-b border-line px-6 py-1.5">Cost</th>
+                <th className="border-b border-line px-6 py-1.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -226,9 +246,44 @@ function RepairsPage() {
                       <span className="text-muted">{formatPrice(null)}</span>
                     ) : (
                       <>
-                        <b className="font-semibold">{formatPrice(repair.price)}</b> <small className="text-xs text-muted">est.</small>
+                        <b className="font-semibold">{formatPrice(repair.price)}</b>{' '}
+                        {/* "final" once the device is delivered, otherwise it is an estimate */}
+                        <small className="text-xs text-muted">{repair.status === 'DELIVERED' ? 'final' : 'est.'}</small>
                       </>
                     )}
+                  </td>
+
+                  {/* Actions menu. stopPropagation: clicks here must not open the row */}
+                  <td className="px-6 py-3.5 text-right" onClick={(event) => event.stopPropagation()}>
+                    <div className="relative inline-block">
+                      <button
+                        type="button"
+                        aria-label={`Actions for ${repair.code}`}
+                        aria-expanded={openMenuId === repair.id}
+                        onClick={() => setOpenMenuId(openMenuId === repair.id ? null : repair.id)}
+                        className={`flex h-11 w-11 items-center justify-center rounded-lg border ${
+                          openMenuId === repair.id
+                            ? 'border-brand bg-brand-light text-brand-dark'
+                            : 'border-line bg-white text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                          <path d="M4 6h16M4 12h16M4 18h16" />
+                        </svg>
+                      </button>
+
+                      {/* The menu opens to the LEFT of the button, so the table never cuts it off */}
+                      {openMenuId === repair.id && (
+                        <div className="absolute right-full top-0 z-10 mr-2 flex min-w-[176px] flex-col rounded-lg border border-line bg-white p-1 text-left shadow-lg">
+                          <Link
+                            to={`/repairs/${repair.id}`}
+                            className="flex min-h-[40px] items-center rounded-md px-3 font-medium text-ink hover:bg-slate-100"
+                          >
+                            View details
+                          </Link>
+                        </div>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -1,15 +1,17 @@
 // RepairDetailsPage.jsx
 // The details of one repair (like design/screens/3-repair-details.html):
-// customer, device, accessories, problem, category, price, a status selector
-// and the status history (newest first). Payments and warranty come later ("Coming soon").
+// customer, device, accessories, problem, category, price, a clickable status step bar,
+// a "Cancel repair" button and the status history (newest first).
+// Payments and warranty come later ("Coming soon").
 
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { getRepair, updateRepairStatus } from '../services/api.js';
-import { REPAIR_STATUSES, getStatusInfo } from '../utils/repairStatuses.js';
+import { getStatusInfo } from '../utils/repairStatuses.js';
 import { formatPrice } from '../utils/formatPrice.js';
 import { formatDateTime } from '../utils/formatDate.js';
 import StatusTag from '../components/StatusTag.jsx';
+import StatusStepBar from '../components/StatusStepBar.jsx';
 
 // "Samsung" + "Galaxy A52" → "Samsung Galaxy A52"
 function deviceName(device) {
@@ -27,8 +29,7 @@ function RepairDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  // Status selector
-  const [selectedStatus, setSelectedStatus] = useState('');
+  // Changing the status
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [statusError, setStatusError] = useState('');
@@ -42,10 +43,7 @@ function RepairDetailsPage() {
       setLoadError('');
       try {
         const data = await getRepair(id);
-        if (!cancelled) {
-          setRepair(data);
-          setSelectedStatus(data.status);
-        }
+        if (!cancelled) setRepair(data);
       } catch (apiError) {
         if (!cancelled) setLoadError(apiError.message);
       }
@@ -58,13 +56,13 @@ function RepairDetailsPage() {
     };
   }, [id]);
 
-  // Save the status picked in the selector
-  async function handleStatusChange() {
+  // Save a new status (a step clicked in the step bar, or CANCELLED)
+  async function handleStatusChange(newStatus) {
     setSaving(true);
     setStatusMessage('');
     setStatusError('');
     try {
-      const updatedRepair = await updateRepairStatus(repair.id, selectedStatus);
+      const updatedRepair = await updateRepairStatus(repair.id, newStatus);
       setRepair(updatedRepair);
       setStatusMessage(`Status changed to ${getStatusInfo(updatedRepair.status).label}`);
     } catch (apiError) {
@@ -73,7 +71,14 @@ function RepairDetailsPage() {
     setSaving(false);
   }
 
-  // "Back to repairs" link, used in the header and in the error states
+  // Ask for confirmation before cancelling the repair
+  function handleCancelRepair() {
+    if (window.confirm(`Cancel repair ${repair.code}? You can still change its status later.`)) {
+      handleStatusChange('CANCELLED');
+    }
+  }
+
+  // "Back to repairs" link, used in the error state
   const backLink = (
     <Link to="/repairs" className="inline-flex min-h-[44px] items-center gap-2 font-semibold text-brand-dark hover:underline">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -99,60 +104,61 @@ function RepairDetailsPage() {
   }
 
   const accessoriesText = repair.accessories.length > 0 ? repair.accessories.map((item) => item.label).join(' · ') : 'None';
-  const statusUnchanged = selectedStatus === repair.status;
+  const isCancelled = repair.status === 'CANCELLED';
 
   return (
     <>
-      {/* Page header: back link, breadcrumb, title, date received */}
-      <div className="flex flex-col gap-2">
-        <div>{backLink}</div>
-        <div className="text-[11px] font-semibold tracking-wider text-muted">
-          <Link to="/repairs" className="hover:underline">REPAIRS</Link> › <b className="font-semibold text-brand-dark">DETAILS</b>
+      {/* Page header: square back-arrow button, breadcrumb, title with status tag, date received */}
+      <div className="flex items-center gap-4">
+        <Link
+          to="/repairs"
+          aria-label="Back to repairs"
+          title="Back to repairs"
+          className="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-field bg-white text-ink hover:border-brand"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+        </Link>
+        <div>
+          <div className="text-[11px] font-semibold tracking-wider text-muted">
+            <Link to="/repairs" className="hover:underline">REPAIRS</Link> › <b className="font-semibold text-brand-dark">DETAILS</b>
+          </div>
+          <h1 className="flex flex-wrap items-center gap-3 text-[28px] font-semibold leading-[34px] tracking-tight">
+            {repair.code} · {deviceName(repair.device)}
+            <StatusTag status={repair.status} />
+          </h1>
+          <p className="mt-0.5 text-muted">Received {formatDateTime(repair.createdAt)}</p>
         </div>
-        <h1 className="text-[28px] font-semibold leading-[34px] tracking-tight">
-          {repair.code} · {deviceName(repair.device)}
-        </h1>
-        <p className="text-muted">Received {formatDateTime(repair.createdAt)}</p>
       </div>
 
-      {/* Status card: current status + selector to change it */}
-      <section className="rounded-xl border border-line bg-white px-6 py-5">
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="flex flex-col gap-1">
-            <span className={cardTitleClass}>Current status</span>
-            <span className="flex min-h-[44px] items-center">
-              <StatusTag status={repair.status} />
-            </span>
+      {/* Status card: clickable step bar + "Cancel repair" button */}
+      <section className="rounded-xl border border-line bg-white px-6 pb-5 pt-6 md:px-8">
+        <div className="flex flex-col items-center gap-4 lg:flex-row">
+          <div className="w-full flex-1">
+            <StatusStepBar currentStatus={repair.status} onSelect={handleStatusChange} disabled={saving} />
           </div>
 
-          <label className="flex flex-col gap-1">
-            <span className={cardTitleClass}>Change status to</span>
-            <select
-              value={selectedStatus}
-              onChange={(e) => {
-                setSelectedStatus(e.target.value);
-                setStatusMessage('');
-                setStatusError('');
-              }}
-              className="min-h-[44px] rounded-md border border-field bg-white px-3 text-sm text-ink"
+          {/* Small red button for the Cancelled status (hidden when already cancelled) */}
+          {!isCancelled && (
+            <button
+              type="button"
+              onClick={handleCancelRepair}
+              disabled={saving}
+              className="min-h-[44px] flex-none rounded-lg border border-red-200 bg-white px-4 text-sm font-semibold text-danger hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {REPAIR_STATUSES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <button
-            type="button"
-            onClick={handleStatusChange}
-            disabled={saving || statusUnchanged}
-            className="min-h-[44px] rounded-lg bg-brand px-4 font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving ? 'Saving...' : 'Update status'}
-          </button>
+              Cancel repair
+            </button>
+          )}
         </div>
+
+        <p className="mt-3.5 text-center text-xs text-muted">
+          {saving
+            ? 'Saving...'
+            : isCancelled
+              ? 'This repair is cancelled. Click a step to reopen it.'
+              : 'Click a step to change the repair status'}
+        </p>
 
         {/* Success or error message after changing the status */}
         {statusMessage && (
